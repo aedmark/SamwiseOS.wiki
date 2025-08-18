@@ -377,38 +377,6 @@ When a user types a command, the string is sent directly to the Python `CommandE
 
 ---
 
-### `app.js`: The Application Blueprint
-
----
-
-The `app.js` file defines the abstract `App` class, which serves as the foundational blueprint for all full-screen graphical applications in SamwiseOS, such as `EditorManager`, `PaintManager`, and `LogManager`. It establishes a clear contract that all applications must adhere to, ensuring they can be managed consistently by the `AppLayerManager`.
-
-#### **What It Does**
-
-This file provides a standardized structure for what constitutes an "application" in SamwiseOS. It guarantees that all graphical apps have a consistent lifecycle, allowing the system to manage them in a predictable and uniform manner.
-
-#### **How It Works**
-
-The `App` class is an **abstract class**, meaning it is designed to be extended, not instantiated directly. Its constructor will throw an error if one attempts to create a direct instance of `App`. It defines a set of methods that its subclasses must implement:
-
-- **`enter(appLayer, options)`**: This is the application's entry point. The `AppLayerManager` calls this method to start the app, which is responsible for building its own UI, attaching it to the main `appLayer` DOM element, and initializing its state.
-    
-- **`exit()`**: This method handles the cleanup process. It's called by the `AppLayerManager` or the app itself to remove the UI from the DOM and reset its internal state.
-    
-- **`handleKeyDown(event)`**: This provides a hook for the application to respond to global keyboard events, such as using the "Escape" key to exit, while it is the active application.
-    
-
-#### **Why It Works**
-
-- **Polymorphism and Consistency**: By requiring all applications to extend this base class, the `AppLayerManager` can manage them uniformly. It can call `enter()` to start and `exit()` to close any application, regardless of its specific function.
-    
-- **Clear Contract**: The abstract class provides a clear and simple contract for developers. Anyone creating a new application for SamwiseOS knows precisely which methods must be implemented for it to integrate seamlessly with the system.
-    
-- **Encapsulation**: This model promotes strong object-oriented design by encapsulating an application's logic, state, and UI within its own class, keeping it cleanly separated from the rest of the OS.
-
-
----
-
 ### `ui_components.js`: The UI Construction Kit
 
 ---
