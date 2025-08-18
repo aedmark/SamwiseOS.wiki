@@ -731,3 +731,253 @@ The `forge` command is an AI-powered utility that generates code, scripts, and o
         
 - **Why it works**: `forge` dramatically accelerates file creation. By translating natural language directly into ready-to-use files and intelligently handling details like script permissions via the `effect` system, it lowers the barrier to starting new projects and allows developers to focus on logic rather than setup. The entire process is managed within the secure and capable Python kernel.
 
+
+---
+
+### 🌐 Networking and I/O
+
+These commands manage the flow of data between the user's computer and the SamwiseOS environment. They are prime examples of the **Hybrid Kernel** in action, where a Python command initiates a request, and the JavaScript frontend handles the browser-specific interaction via the `effect` system.
+
+---
+
+##### **`upload`**: Upload Files to SamwiseOS
+
+The `upload` command provides the bridge for users to bring files from their physical computer into the SamwiseOS virtual file system.
+
+- **What it does**: When executed, it initiates the browser's native file selection dialog. The content of the selected files is then read by the browser and saved into the current working directory within SamwiseOS's Python-managed filesystem.
+    
+- **How it works**: This is a two-part process that perfectly illustrates the Python-JS partnership.
+    
+    1. **Trigger (Python)**: The user runs `upload`. The `upload.py` command executes in the kernel, performs a quick validation, and immediately returns a single JSON `effect`: `{"effect": "trigger_upload_flow"}`.
+        
+    2. **Execution (JavaScript)**: The `handleEffect` function in `main.js` receives this effect. It then creates a temporary `<input type="file">` element, clicks it to open the file dialog, and uses `FileReader` to read the selected files into memory. This entire browser-native interaction is handled by JavaScript.
+        
+    3. **Handling (Python)**: Once the files are read, the JavaScript logic executes a special, internal command: `_upload_handler`. It passes the file data (name, content) to this Python command via `stdin`. The `_upload_handler.py` script then uses the Python `fs_manager` to securely write each file to the virtual filesystem.
+        
+- **Why it works**: This two-step, effect-based model is incredibly secure and robust. The Python kernel never directly interacts with the user's real file system. It simply requests an action, lets the browser's sandboxed JavaScript handle the sensitive I/O, and then receives the sanitized data back to be processed within its own secure environment.
+    
+
+---
+
+##### **`export`**: Export Files from SamwiseOS
+
+The `export` command allows users to download files from the SamwiseOS virtual file system to their physical computer.
+
+- **What it does**: It takes a single file path as an argument and initiates a browser download for that file.
+    
+- **How it works**:
+    
+    1. **Validation (Python)**: The `export.py` command is executed. It uses the Python `fs_manager` to validate the path and ensure the user has read permissions.
+        
+    2. **Effect Generation (Python)**: Once validated, the command reads the file's content and returns an `export_file` effect. This JSON object contains the raw `content` of the file and its `filename`.
+        
+    3. **Download Trigger (JavaScript)**: The `handleEffect` function in `main.js` receives this data. It creates a `Blob` from the content, generates a temporary URL for it, creates a hidden `<a>` tag with the `download` attribute, and clicks it to trigger the browser's native download dialog.
+        
+- **Why it works**: This is another perfect example of the hybrid architecture's separation of concerns. The Python kernel handles the logic of the virtual file system (finding and reading the file), while the JavaScript frontend handles the logic of the browser (triggering the download).
+    
+
+---
+
+##### **`bulletin`: System-Wide Message Board**
+
+The `bulletin` command provides a centralized and persistent message board for all users, located at `/var/log/bulletin.md`.
+
+- **What it does**: It acts as a high-level interface for managing a shared message file. It allows users to `post` new messages, `list` all existing messages, and (for the root user) `clear` the entire board.
+    
+- **How it works**: The entire logic for this command is self-contained within the Python kernel.
+    
+    1. **Sub-command Router**: The `run` function in `bulletin.py` acts as a router, inspecting the first argument (`post`, `list`, `clear`) and delegating the task to the appropriate logic within the same file.
+        
+    2. **File Management**: Before any action, `_ensure_bulletin_exists` verifies the existence of `/var/log/bulletin.md` and its parent directories, creating them via the Python `fs_manager` if they're missing.
+        
+    3. **Posting**: The post logic appends a new, formatted, and timestamped entry to the bulletin file. It checks the user's groups (passed into the command's context) to label a message as an "Official Announcement" if the user is in the `towncrier` or `root` group.
+        
+    4. **Listing**: The `list` sub-command reads the content of `/var/log/bulletin.md` directly using the `fs_manager` and returns it as standard output.
+        
+- **Why it works**: This command abstracts file manipulation into a user-friendly utility. Instead of requiring users to manually `echo` and append text, it provides a structured interface that handles formatting, permissions, and file creation automatically, all within the secure Python kernel.
+    
+
+---
+
+##### **`nc`: Network Cat**
+
+The `nc` command provides a simple interface for direct communication between SamwiseOS instances.
+
+- **What it does**: It can either enter a listen mode to receive messages or send a message to a target instance ID.
+    
+- **How it works**: This command is a pure "effect generator" that translates user input into instructions for the JavaScript `NetworkManager`.
+    
+    1. **Mode Detection (Python)**: The `nc.py` command checks for the `--listen` flag.
+        
+    2. **Effect Generation (Python)**: Depending on the mode, it returns either a `netcat_listen` effect or a `netcat_send` effect containing the target ID and message.
+        
+    3. **Execution (JavaScript)**: The `handleEffect` function in `main.js` receives the effect and calls the appropriate methods on the `NetworkManager` (e.g., `setListenCallback()` or `sendMessage()`), which handles the complex browser-side networking logic.
+        
+- **Why it works**: `nc` is a clear frontend for a complex backend system. The Python command is simple and declarative, while the sophisticated, event-driven networking logic is encapsulated entirely within the JavaScript `NetworkManager`.
+    
+
+---
+
+##### **`netstat`: Network Statistics**
+
+The `netstat` command displays the current network status and discovered peers.
+
+- **What it does**: It lists the current instance's unique ID and all other discovered SamwiseOS instances and their connection states.
+    
+- **How it works**:
+    
+    1. **Effect Generation (Python)**: The `netstat.py` command is extremely simple. It validates its arguments and returns a single `effect`: `"netstat_display"`.
+        
+    2. **Data Retrieval & Display (JavaScript)**: The `handleEffect` function in `main.js` receives this effect. It then calls methods on the `NetworkManager` to get the local instance ID and the list of remote peers. It formats this information into a readable list and prints it to the terminal using the `OutputManager`.
+        
+- **Why it works**: This command perfectly demonstrates the efficiency of the hybrid architecture. The Python kernel doesn't need to know anything about the network state; it simply tells the JavaScript frontend, "display the network status." This keeps the kernel lean and delegates browser-specific tasks to the environment best suited for them.
+
+
+---
+
+### 📜 Shell and Environment
+
+These commands define the user's interactive experience. They are managed by a suite of singleton managers within the Python kernel (`alias_manager`, `env_manager`, `history_manager`) which act as the single source of truth for the session's state. When a command modifies this state, it returns a `sync_session_state` effect, prompting the JavaScript `SessionManager` to save the updated state to the browser's storage.
+
+---
+
+##### **`alias`**: Command Shortcuts
+
+The `alias` command provides a way for users to create, view, and manage shortcuts for other commands.
+
+- **What it does**: Lists all aliases, defines a new one (`alias ll='ls -l'`), or displays a specific alias (`alias ll`).
+    
+- **How it works**: The `alias.py` command directly interfaces with the Python `alias_manager`.
+    
+    1. **Logic**: The Python `run` function handles all modes: listing all aliases from the manager, getting a specific one, or setting a new one.
+        
+    2. **State Sync**: When a new alias is set or updated, the command returns a `sync_session_state` effect containing the complete, updated dictionary of aliases. The JavaScript `SessionManager` then saves this to browser storage for persistence.
+        
+- **Why it works**: The command is a clean interface to the Python `alias_manager`, which is the source of truth for the current session. The `effect` system ensures that this state is then persisted on the browser side, cleanly separating kernel logic from frontend storage.
+    
+
+---
+
+##### **`unalias`: Remove Alias**
+
+This utility removes previously defined command aliases.
+
+- **What it does**: Takes one or more alias names and deletes them.
+    
+- **How it works**: The `unalias.py` command iterates through its arguments, calling the Python `alias_manager.remove_alias()` for each one. If any aliases were successfully removed, it returns a `sync_session_state` effect so the frontend can persist the changes.
+    
+- **Why it works**: It's a direct and safe interface for modifying session state within the Python kernel, relying on the `effect` system to keep the frontend synchronized.
+    
+
+---
+
+##### **`set`**: Set Environment Variable
+
+This utility creates, modifies, and displays environment variables.
+
+- **What it does**: With no arguments, it lists all variables. With a `name=value` argument, it sets a variable.
+    
+- **How it works**: The `set.py` command is a direct interface to the Python `env_manager`. When a variable is set, it returns a `sync_session_state` effect with the updated environment, which the JavaScript `SessionManager` then saves.
+    
+- **Why it works**: It centralizes environment state management within the Python kernel's `env_manager`, ensuring consistency across all processes.
+    
+
+---
+
+##### **`unset`: Unset Environment Variable**
+
+This utility removes environment variables.
+
+- **What it does**: Takes one or more variable names and removes them from the environment.
+    
+- **How it works**: The `unset.py` command calls the Python `env_manager.unset()` for each argument and returns a `sync_session_state` effect to persist the changes.
+    
+- **Why it works**: It provides a focused interface for modifying environment state, with all logic and state management handled securely within the Python kernel.
+    
+
+---
+
+##### **`history`**: Command History
+
+This command allows users to view and manage their command history.
+
+- **What it does**: Lists all commands from the session or clears the history with the `-c` flag.
+    
+- **How it works**: This command is a thin interface to the Python `history_manager`. The `history.py` script's `run` function calls either `history_manager.getFullHistory()` or `history_manager.clearHistory()` and returns the result.
+    
+- **Why it works**: All logic for storing and managing the command list is encapsulated within the Python `history_manager`. This allows the history mechanism to be reliably accessed by different parts of the system (like the terminal UI for arrow navigation) through a single, authoritative source in the kernel.
+    
+
+---
+
+##### **`help` & `man`**: Display Documentation
+
+These commands provide built-in documentation for SamwiseOS. `help` shows a brief usage summary, while `man` displays the detailed manual page.
+
+- **How it works**: Both `help.py` and `man.py` use a powerful dynamic loading system within the Python kernel. When a user runs `man ls`, for example:
+    
+    1. The `man.py` command receives `"ls"` as an argument.
+        
+    2. It uses Python's `import_module` to dynamically load the `commands.ls` Python module.
+        
+    3. It then calls the `man()` function defined _inside_ `ls.py` and returns its output.
+        
+- **Why it works**: This is a brilliant design that creates a "single source of truth" for documentation. Because the manual pages are built directly from `man()` and `help()` functions within each command's own source file, the documentation is inherently tied to the implementation, ensuring it is never out of sync.
+    
+
+---
+
+##### **`clear`**, **`beep`**, **`play`**, **`delay`**: Effect-Based Commands
+
+These commands don't primarily produce text output; instead, they instruct the frontend to perform an action.
+
+- **What they do**: `clear` clears the screen, `beep` and `play` make sounds, and `delay` pauses execution.
+    
+- **How they work**: Each of these Python commands is a simple "effect generator." For example, `clear.py` returns `{"effect": "clear_screen"}`, and `play.py` returns `{"effect": "play_sound", "notes": ..., "duration": ...}`. The JavaScript `handleEffect` function receives this instruction and interacts with the browser's DOM or audio APIs to perform the action.
+    
+- **Why it works**: The "effect" system is a powerful pattern that decouples a command's logic from the UI. This allows the Python kernel to remain self-contained while still controlling all aspects of the user experience.
+    
+
+---
+
+##### **`pwd`**, **`date`**, **`echo`**: Core Utilities
+
+These are fundamental commands for interacting with the shell.
+
+- **`pwd`**: Its `run` function in `pwd.py` simply returns the `current_path` property from the Python `fs_manager` instance.
+    
+- **`date`**: The `date.py` command uses Python's native `datetime` library to get the current time and formats it as a string.
+    
+- **`echo`**: The `echo.py` command joins its arguments and, if the `-e` flag is present, uses Python's `codecs` library to interpret backslash escape sequences like `\n` and `\t`.
+    
+
+---
+
+##### **`run`**: Execute a Script
+
+The `run` command is the script execution engine of SamwiseOS.
+
+- **What it does**: It executes a sequence of commands contained within a specified file.
+    
+- **How it works**: The `run.py` command is a sophisticated parser.
+    
+    1. **Parsing**: It reads the script file, splits it into lines, and intelligently groups commands with any subsequent lines that are piped in as non-interactive passwords (for `useradd`, `sudo`, etc.).
+        
+    2. **Argument Handling**: It also handles replacing script arguments like `$1`, `$2`, etc., which are managed by the JavaScript executor.
+        
+    3. **Effect Generation**: After parsing the entire script, it returns a single `execute_script` effect. This effect contains a structured list of all the commands to be executed. The JavaScript `CommandExecutor` then receives this list and executes the commands sequentially.
+        
+- **Why it works**: This provides a robust and safe scripting environment. The Python parser handles the complex logic of script structure, while the JavaScript executor manages the step-by-step execution and environment scoping (`push`/`pop`).
+    
+
+---
+
+##### **`check_fail`: Command Result Assertion**
+
+This is a specialized utility for testing and scripting.
+
+- **What it does**: It asserts that a given command either fails or (with `-z`) produces no output.
+    
+- **How it works**: The `check_fail.py` command is `async`. It takes a command string as an argument and recursively calls the main Python `command_executor.execute` function to run it. It then inspects the `success` or `output` property of the result and returns its own success or failure message based on the outcome.
+    
+- **Why it works**: This is a vital tool for automated testing. By wrapping the `CommandExecutor` _within the kernel_, it can test the true outcome of a command's Python logic, providing a powerful assertion mechanism without needing to add complex error-handling to every command.
