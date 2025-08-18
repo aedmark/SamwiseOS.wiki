@@ -235,3 +235,389 @@ The `fsck` command is a diagnostic and repair tool for the virtual file system.
 - **How it works**: This is a deeply integrated, pure-Python command. The `fsck.py` script calls `FileSystemManager.fsck`. This powerful kernel function traverses the entire file tree and cross-references it with data from the `UserManager` and `GroupManager` to check for inconsistencies like files owned by non-existent users. The `--repair` flag enables it to fix these issues directly.
     
 - **Why it works**: `fsck` demonstrates the power of having all the core system managers (file system, users, groups) available in the same Python environment. It can perform complex, cross-cutting checks that would be impossible otherwise, ensuring the integrity of the entire OS state.
+
+
+---
+
+### 🧑‍🤝‍🧑 User and Group Management
+
+These commands manage user accounts, groups, and the security permissions that govern them. They form the security backbone of SamwiseOS. Every command in this group is a **secure Python script** that interfaces directly with the `UserManager`, `GroupManager`, and `FileSystemManager` within the kernel. This ensures that all changes to users and permissions are handled consistently and safely.
+
+---
+
+##### **`useradd`: Create User Account**
+
+---
+
+The `useradd` command provides a secure process for creating a new user account.
+
+- **What it does**: It creates a new user, their primary group, and their home directory.
+    
+- **How it works**: This command cleverly uses the hybrid kernel. If run from a script with piped passwords, the `useradd.py` script handles the entire creation process within Python. If run interactively, it returns a `useradd` **effect**. The JavaScript frontend catches this, uses the `ModalManager` to securely prompt for a password, and then re-runs the command with the passwords piped in. The Python `UserManager` handles the core logic of hashing the password and coordinating with the `GroupManager` and `FileSystemManager` to build the user's environment.
+    
+- **Why it works**: This dual-mode design is secure and versatile. The `effect` pattern ensures passwords are never entered in plain text or saved in command history during interactive use. Centralizing the creation logic in the Python `UserManager` guarantees that every new user is set up correctly every single time.
+    
+
+##### **`removeuser`: Delete User Account**
+
+---
+
+The `removeuser` command is an administrative utility for permanently deleting a user account.
+
+- **What it does**: It deletes a user's account and, with the `-r` flag, their home directory.
+    
+- **How it works**: Like `useradd`, this command uses an **effect** for safety. Running `removeuser <name>` returns a `removeuser` effect. The JavaScript frontend then shows a confirmation prompt. If the user agrees, JavaScript re-runs the command with the `-f` (force) flag. The forced command then calls the Python `UserManager.delete_user_and_data` function, which handles the complex, multi-manager cleanup: removing the user from groups, deleting their home directory, and finally, removing their account.
+    
+- **Why it works**: This command prioritizes safety. The confirmation step is handled by the UI, preventing accidental deletion. The actual deletion logic is a single, robust function in the Python `UserManager`, ensuring that all traces of a user are removed cleanly and completely from the system.
+    
+
+##### **`passwd`: Change Password**
+
+---
+
+The `passwd` command provides a secure interface for changing a user's password.
+
+- **What it does**: It initiates a series of secure prompts to change a user's password.
+    
+- **How it works**: This is a pure **effect**-based command. The `passwd.py` script simply validates that the user has permission to change the target password and then returns a `passwd` effect. The JavaScript `CommandExecutor` catches this, uses the `ModalManager` to orchestrate the secure, obscured password prompts, and then makes a direct `syscall` to the Python `UserManager.change_password` function with the new password. The Python manager handles the secure hashing and saving.
+    
+- **Why it works**: This is a perfect separation of concerns. The Python command acts as a simple, secure trigger. The sensitive user interaction happens entirely on the frontend, and the critical cryptographic operation happens entirely in the Python kernel.
+    
+
+##### **`usermod`: Modify User**
+
+---
+
+The `usermod` command is an administrative utility for modifying user accounts, primarily for managing group memberships.
+
+- **What it does**: It adds a user to a supplementary group (`-aG`) or changes their primary group (`-g`).
+    
+- **How it works**: This is a pure Python command. `usermod.py` is run entirely within the kernel. It validates that the user and group exist by checking with the Python `UserManager` and `GroupManager`. It then calls the appropriate manager function to modify the user's state directly. Finally, it returns a `sync_group_state` effect to ensure the JavaScript side's caches are updated.
+    
+- **Why it works**: It's a secure and direct administrative tool. By performing all its logic inside the kernel, it can safely modify user and group data. The final `effect` ensures the entire system remains in sync.
+    
+
+##### **`groupadd`: Create a New User Group**
+
+---
+
+The `groupadd` command is a simple administrative utility for creating new user groups.
+
+- **What it does**: It creates a new, empty group.
+    
+- **How it works**: A straightforward, pure-Python command. `groupadd.py` verifies that the command is run by `root` and that the group doesn't already exist. It then calls the Python `GroupManager.create_group` to add the new group to the system's state.
+    
+- **Why it works**: It's a secure and focused utility that acts as a safe, user-facing interface for the more complex `GroupManager`.
+    
+
+##### **`groupdel`: Delete a User Group**
+
+---
+
+The `groupdel` command is a root-level utility for removing user groups.
+
+- **What it does**: It deletes an existing group.
+    
+- **How it works**: The `groupdel.py` script delegates the deletion to the Python `GroupManager`. The manager performs a critical safety check: it cross-references with the `UserManager` to ensure the group is not the primary group for any user before proceeding with the deletion. This prevents orphaning users.
+    
+- **Why it works**: This design is incredibly robust. The critical safety logic is centralized within the Python `GroupManager`, ensuring the rule is always enforced, no matter how the deletion is triggered.
+    
+
+##### **`groups`: Display Group Membership**
+
+---
+
+The `groups` command is a utility for displaying a user's group memberships.
+
+- **What it does**: It prints a space-separated list of all groups a user belongs to.
+    
+- **How it works**: The `groups.py` script runs entirely in the kernel. It gets the target user's primary group from the `UserManager` and their supplementary groups from the `GroupManager`, combines them, and prints the sorted list.
+    
+- **Why it works**: It's a simple and effective read-only command that gets its information from the kernel's single source of truth, guaranteeing an accurate list of a user's affiliations.
+    
+
+##### **`chown`: Change Owner**
+
+---
+
+The `chown` command is a root-level utility for changing the user ownership of a file or directory.
+
+- **What it does**: It reassigns the owner of a file or directory. The `-R` flag applies the change recursively.
+    
+- **How it works**: `chown.py` first verifies it's being run by `root` and that the target user exists. It then calls the Python `FileSystemManager.chown` function, which handles the logic of directly modifying the node's `.owner` property and, if required, recursively applying the change to all children.
+    
+- **Why it works**: It's a powerful tool that directly manipulates file metadata within the kernel, with its use restricted to `root` to maintain a secure ownership model.
+    
+
+##### **`chgrp`: Change Group Ownership**
+
+---
+
+The `chgrp` command is a utility to change the group ownership of files and directories.
+
+- **What it does**: It sets the group of a given file or directory to a new group. It also supports a recursive (`-R`) flag.
+    
+- **How it works**: Similar to `chown`, the `chgrp.py` script validates that the user is `root` and the target group exists. It then calls the `FileSystemManager.chgrp` function to modify the node's `.group` property, handling recursion if necessary.
+    
+- **Why it works**: It's a direct and secure interface for modifying a critical piece of a file's metadata, with all logic and permissions checks handled safely within the Python kernel.
+    
+
+##### **`chmod`: Change Mode**
+
+---
+
+The `chmod` command is a fundamental utility used to change the access permissions of a file or directory.
+
+- **What it does**: It modifies the permission bits (`read`, `write`, `execute`) of a file system node.
+    
+- **How it works**: `chmod.py` parses the 3 or 4-digit octal mode string into an integer. It then performs a critical permission check: only the file's owner or `root` can change its mode. If the check passes, it directly modifies the node's `.mode` property in the file system state.
+    
+- **Why it works**: It provides direct and powerful control over file permissions. The security is handled preemptively by the Python script, ensuring ownership rules are always enforced before any changes are made.
+    
+
+##### **`listusers`: List All Users**
+
+---
+
+The `listusers` command is a simple utility for displaying all registered user accounts.
+
+- **What it does**: It retrieves and prints a sorted list of all usernames.
+    
+- **How it works**: This is a very simple read-only Python command. The `CommandExecutor` automatically provides the full `users` dictionary to the script's context. `listusers.py` simply extracts the keys from this dictionary, sorts them, and formats them for display.
+    
+- **Why it works**: It's a safe and reliable way for users to see who has an account on the system without exposing any sensitive information.
+    
+
+##### **`committee`: High-Level Project Setup**
+
+---
+
+The `committee` command is a powerful, high-level utility designed to bootstrap a collaborative project environment.
+
+- **What it does**: It automates the creation of a user group, a shared project directory, and the assignment of appropriate permissions and members.
+    
+- **How it works**: This is a fantastic example of an **orchestration script** that runs entirely within the Python kernel. The `committee.py` script performs a series of actions that would otherwise require multiple separate commands: it calls `GroupManager.create_group()`, then `FileSystemManager.create_directory()`, then `FileSystemManager.chgrp()` and `chmod()`, and finally loops to call `GroupManager.addUserToGroup()` for each member.
+    
+- **Why it works**: It provides a single, simple interface that hides a more complex subsystem of actions. This is incredibly user-friendly and reduces the chance of error for a common, multi-step administrative task. By bundling these actions into a single operation, it ensures project setup is done consistently and correctly every time.
+
+
+---
+
+### ⚙️ System and Session Management
+
+This is the control room of SamwiseOS. These commands manage the user's session, identity, security privileges, and the overall state of the operating system. This is where the **hybrid kernel architecture** is most visible, with Python handling secure validation and logic while returning **`effects`** for the JavaScript frontend to manage the user interface and browser-level actions.
+
+---
+
+##### **`login` & `su`: User Session Management**
+
+---
+
+The `login` and `su` (switch user) commands are the primary mechanisms for changing the active user. `login` starts a fresh session, while `su` "stacks" a new user session on top of the old one.
+
+- **What they do**: They authenticate a user and change the current session to that user's environment.
+    
+- **How they work**: This is a core hybrid operation. The `login.py` and `su.py` scripts are simple triggers. They package the username and password (if provided) into a `login` or `su` **effect** and return it. The JavaScript `CommandExecutor` catches this effect and calls the JavaScript `UserManager`. This manager orchestrates the flow: it prompts for a password if needed (using `ModalManager`), then makes a secure `syscall` back to the Python kernel to verify the password. If successful, the JavaScript `SessionManager` handles the session stacking and loads the new user's state.
+    
+- **Why it works**: This design provides the best of both worlds. The Python kernel handles the critical, secure task of password verification. The JavaScript managers handle the complex, stateful process of switching user sessions on the frontend, ensuring a smooth and responsive UI transition.
+    
+
+##### **`logout`: End the Current Session**
+
+---
+
+The `logout` command terminates the current user's session and reverts to the previous user.
+
+- **What it does**: It ends the active user session, typically one started with `su`.
+    
+- **How it works**: `logout.py` is a pure **effect** command. It does no work itself; it simply returns `{"effect": "logout"}`. The JavaScript `CommandExecutor` receives this and calls the JavaScript `SessionManager.popUserFromStack()`, which handles the entire process of saving the current state, reverting to the previous user, and loading their state.
+    
+- **Why it works**: It's a simple, declarative command. Python signals the _intent_ to log out, and the JavaScript frontend, which owns the session state, executes it.
+    
+
+##### **`sudo`: Execute as Superuser**
+
+---
+
+The `sudo` command is a critical security utility for executing commands with `root` privileges.
+
+- **What it does**: It runs a command as the `root` user after successful authentication.
+    
+- **How it works**: This is another key example of the hybrid security model. First, `sudo.py` runs in the kernel and consults the Python `SudoManager` to check the `/etc/sudoers` file, validating _if_ the user is allowed to run the command. If they are, it returns a `sudo_exec` **effect**. The JavaScript `CommandExecutor` then takes over. It checks its own timer to see _when_ the user last authenticated. If the timeout has passed, it prompts for a password, sends it to the Python kernel for verification via a `syscall`, and, if successful, finally re-executes the original command with an elevated `asUser: 'root'` context.
+    
+- **Why it works**: This separates two different security concerns. Python answers the question, "Does the policy allow this?" JavaScript answers the question, "Has the user recently proven who they are?" This creates a secure and robust system for privilege escalation.
+    
+
+##### **`visudo`: Edit Sudoers File**
+
+---
+
+The `visudo` command provides a safe way to edit the `/etc/sudoers` file.
+
+- **What it does**: It is intended to launch the `edit` application with a special safety check that validates the file's syntax before saving, preventing users from locking themselves out of `sudo`.
+    
+- **How it works**: The `visudo.py` script returns a `visudo` effect. The intended workflow is for the JavaScript `CommandExecutor` to catch this effect and launch the `EditorManager` with a special `postSaveHook`. This hook would validate the file's content using the Python `SudoManager`'s parsing logic before allowing the save to complete.
+    
+- **Why it works**: This design pattern uses a callback to add specialized behavior to a general-purpose application (`edit`). It allows for safe editing of a critical configuration file without needing a separate, dedicated editor.
+    
+
+##### **`whoami`: Print Username**
+
+---
+
+The `whoami` command displays the username of the currently active user.
+
+- **What it does**: It prints the name of the current user.
+    
+- **How it works**: This is one of the simplest commands in the system. The `CommandExecutor` passes the current `user_context` to all Python commands. The `whoami.py` script simply plucks the `name` from that context and returns it as its output.
+    
+- **Why it works**: It's a direct and reliable way to check the current effective user ID, as it's reading directly from the context of the currently executing process.
+    
+
+##### **`backup` & `restore`: System State Management**
+
+---
+
+These commands manage the complete lifecycle of system preservation and recovery.
+
+- **What they do**: `backup` bundles the entire system state into a downloadable JSON file. `restore` wipes the system and loads it from a backup file.
+    
+- **How they work**: These commands have been fully migrated to the Python kernel.
+    
+    - `backup.py` now runs entirely inside the kernel, gathering data from the Python `FileSystemManager`, `UserManager`, and `SessionManager`. It packages everything into a JSON string and returns a `backup_data` **effect** containing the final file content for JavaScript to trigger a download.
+        
+    - `restore.py` is a simple **effect** trigger. It returns a `trigger_restore_flow` effect, telling the JavaScript frontend to open a file dialog. The frontend then sends the file content back to the kernel, where Python handles the secure validation and system restoration.
+        
+- **Why it works**: This new architecture is far more secure and robust. Creating the backup entirely within the Python kernel ensures a consistent and complete snapshot of the system state.
+    
+
+##### **`reboot` & `reset`: System Lifecycle**
+
+---
+
+These commands handle restarting or factory-resetting the entire OS.
+
+- **What they do**: `reboot` reloads the OS. `reset` wipes all data and then reloads.
+    
+- **How they work**: These are pure **effect**-driven commands. `reboot.py` returns a `reboot` effect, and `reset.py` returns a `confirm` effect which, if approved by the user, triggers a `full_reset` effect. The JavaScript `CommandExecutor` handles these effects by calling `window.location.reload()` or clearing all browser storage before reloading.
+    
+- **Why it works**: The logic is simple and declarative. Python requests a system-level action, and the JavaScript frontend, which controls the browser environment, is responsible for carrying it out.
+    
+
+##### **`clearfs`: Clear Home Directory**
+
+---
+
+The `clearfs` command resets a user's home directory.
+
+- **What it does**: It permanently deletes all files and subdirectories in the current user's home folder.
+    
+- **How it works**: For safety, this command uses a two-step `effect` pattern. First, `clearfs.py` returns a `confirm` effect. If the user agrees in the UI, JavaScript re-runs the command as `clearfs --confirmed`. The Python script sees the `--confirmed` flag and then directly modifies the file system within the kernel by clearing the user's home directory `children` object.
+    
+- **Why it works**: This is a safe and efficient way to perform a destructive action. The confirmation is handled by the UI, while the actual, optimized file system operation is handled securely by the Python kernel.
+    
+
+##### **`ps` & `jobs`: Process Status**
+
+---
+
+These commands provide a snapshot of the currently active background processes.
+
+- **What they do**: They list all running or stopped background jobs.
+    
+- **How they work**: The live state of background jobs is maintained in JavaScript by the `CommandExecutor`. When `ps` or `jobs` is run, this JavaScript `jobs` object is passed into the Python script's context. The `ps.py` and `jobs.py` scripts are pure formatting utilities; they read the state from the provided context and format it into the familiar, human-readable table output.
+    
+- **Why it works**: This is an efficient division of labor. JavaScript, being closer to the event loop, manages the active processes. Python, with its stronger text formatting capabilities, is responsible for presenting that data clearly to the user.
+    
+
+##### **`kill`, `bg`, `fg`: Job Control**
+
+---
+
+These commands form the user's interface for managing background jobs.
+
+- **What they do**: They send signals to terminate (`kill`), resume in the background (`bg`), or resume in the foreground (`fg`).
+    
+- **How they work**: These are pure **effect** commands. Their Python scripts (`kill.py`, `bg.py`, `fg.py`) simply parse the user's intent (which signal to send to which job) and return one or more `signal_job` effects. The JavaScript `CommandExecutor` receives these effects and calls its own internal `sendSignalToJob` function, which is the single source of truth for managing the state of background processes.
+    
+- **Why it works**: This design keeps the job control logic centralized and secure in the JavaScript `CommandExecutor`. The Python commands are simple, safe messengers that translate user input into specific requests for the executor to handle.
+    
+
+##### **`sync`: Synchronize Data**
+
+---
+
+The `sync` command forces all in-memory file system changes to be written to persistent storage.
+
+- **What it does**: It manually triggers the save operation for the virtual file system.
+    
+- **How it works**: The `sync.py` command calls the Python `fs_manager._save_state()` function. This function in turn calls a special JavaScript callback that was registered when the kernel was initialized. This callback takes the entire file system JSON from Python and saves it to the browser's IndexedDB.
+    
+- **Why it works**: This is a crucial command for data integrity. It provides a way for scripts to guarantee that the state of the Python file system is persisted to the browser's storage at a specific moment in time.
+    
+
+##### **`post_message` & `read_messages`: Inter-Process Communication**
+
+---
+
+These commands allow scripts and processes to communicate with each other.
+
+- **What they do**: `post_message` sends a string to a specific job's message queue. `read_messages` retrieves all messages from a job's queue.
+    
+- **How it works**: The `MessageBusManager` is a pure JavaScript concept for managing message queues between active jobs. The `post_message.py` and `read_messages.py` scripts are simple **effect** triggers. They return `post_message` or `read_messages` effects, which the JavaScript `CommandExecutor` catches and uses to call the appropriate methods on the JavaScript `MessageBusManager`.
+    
+- **Why it works**: This allows Python scripts running in the kernel to interact with the JavaScript-based messaging system, enabling complex, event-driven scripting for background tasks.
+
+
+---
+
+### 🔀 Data Processing and Text Manipulation
+
+This is the writer's room of SamwiseOS. This massive suite of commands is designed to work with pipes (`|`) to filter, transform, and analyze text data. With the migration to Python, these commands are now more powerful and robust than ever. They are almost all **self-contained Python utilities** that run in the kernel, reading from standard input and writing to standard output. This makes them the perfect, high-performance building blocks for complex scripting.
+
+- **`echo`, `cat`, `head`, `tail`, `grep`, `sort`, `uniq`, `wc`, `diff`, `patch`, `comm`, `awk`, `shuf`, `csplit`, `cut`, `nl`, `sed`, `tr`**: These are the quintessential text-processing tools. Each is a dedicated Python script that performs its task—sorting, filtering, counting, etc.—entirely within the kernel, making them incredibly fast and efficient.
+    
+- **`base64`, `xor`, `cksum`, `bc`, `expr`**: These are the data and math specialists. They use powerful, built-in Python libraries like `base64`, `zlib`, and `operator` to perform their calculations and transformations securely and accurately.
+    
+- **`xargs`**: This command is a powerful **hybrid effect** generator. The `xargs.py` script reads from standard input and intelligently constructs a series of new command strings. It then returns a single `execute_commands` effect, handing this list of ready-to-run commands to the JavaScript `CommandExecutor` for final execution.
+    
+- **`printscreen`**: Another **hybrid effect** command. The Python script determines if the user wants an image or a text dump. It then returns a `capture_screenshot_png` or `dump_screen_text` effect, telling the JavaScript frontend to either use the browser's canvas tools to create an image or to read the terminal's live text content.
+    
+- **`zip` & `unzip`**: A major upgrade in the new architecture. These Python commands now use the kernel's built-in `zipfile` and `base64` libraries to create and extract **real, industry-standard .zip archives**, making them compatible with any operating system.
+    
+- **`more` & `less`**: These are simple **effect** commands. Their Python scripts read the target file's content and then return a `page_output` effect. This tells the JavaScript `PagerManager` to take over, displaying the content in a full-screen, interactive view.
+    
+
+### 🚀 AI Integration
+
+These are the high-concept, special-episode commands that bring the power of generative AI directly into the command line. They are all Python scripts that act as intelligent clients for the central, kernel-side `AIManager`.
+
+- **`gemini` & `chidi`**: The stars of the show. These commands gather context from your files and your prompt, and then make a `syscall` to the Python `AIManager` to handle the complex logic of constructing prompts, communicating with the LLM, and interpreting the results. They can either launch graphical apps (like `gemini --chat`) or display formatted Markdown directly in the terminal.
+    
+- **`remix`, `storyboard`, `forge`**: These are specialized AI tools. Each Python script collects the necessary input (files, prompts) and then calls a specific function in the `AIManager` (e.g., `perform_remix`, `perform_forge`) to execute the AI-powered task. They are powerful examples of how a single AI engine can be leveraged to create a wide variety of specialized, intelligent tools.
+    
+
+### 🌐 Networking and I/O
+
+This is the communications department, connecting the isolated world of the kernel to the outside world of your browser and the internet. Every command in this group is a classic example of the **`effect` pattern**. The Python script validates the user's request, and then returns an effect telling the JavaScript frontend what to do, as only JavaScript has direct access to browser APIs.
+
+- **`upload`**: The `upload.py` script returns a `trigger_upload_flow` effect, telling JavaScript to open the browser's native file selection dialog.
+    
+- **`export`**: The `export.py` script reads a file's content within the kernel, then returns an `export_file` effect containing the file's name and content for JavaScript to trigger a browser download.
+    
+- **`nc` & `netstat`**: These commands (`netcat` and `network status`) are the interface to the peer-to-peer networking system. Their Python scripts return effects like `netcat_listen` or `netstat_display`, which are handled by the JavaScript `NetworkManager` to manage WebRTC connections.
+    
+
+### 📜 Shell and Environment
+
+This is the script supervisor's toolkit. These commands help you configure your shell, get help when you're lost, and control script execution. It's a mix of pure Python commands, session state managers, and simple effect triggers.
+
+- **`alias`, `unalias`, `set`, `unset`, `history`**: These commands directly modify the session's state. Their Python scripts interact with the kernel's `AliasManager`, `EnvManager`, and `HistoryManager`. After changing the state, they return a `sync_session_state` effect to ensure the JavaScript frontend's caches are updated.
+    
+- **`help` & `man`**: These are clever, introspective Python commands. They use Python's `importlib` library to dynamically load _other command modules_ at runtime and read their documentation strings, ensuring the help text is always up-to-date with the code.
+    
+- **`pwd` & `date`**: Simple, read-only Python commands. `pwd` reads the current path from the `fs_manager` context, and `date` uses Python's `datetime` module to get the current time.
+    
+- **`run`**: A special and powerful **effect** command. The `run.py` script reads a script file, intelligently parses its lines (even handling special cases like piped passwords for `useradd`), and then returns a single `execute_script` effect containing the entire list of commands for the JavaScript `CommandExecutor` to run sequentially.
+    
+- **`clear`, `delay`, `beep`, `play`**: These are the simplest **effect** commands. Their Python scripts do nothing but return a single, clear instruction (`clear_screen`, `delay`, `beep`, `play_sound`) for the JavaScript frontend to execute. They are the purest expression of the hybrid kernel's design philosophy.
