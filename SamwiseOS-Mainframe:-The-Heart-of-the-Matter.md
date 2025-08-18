@@ -702,3 +702,385 @@ This module provides a clean and effective solution for a potentially complex pr
     
 - **Asynchronous Safety**: It provides a safe way to handle communication between processes that may run at different times. A message can be posted at any time, and the background job can retrieve it whenever it is ready, which is ideal for an asynchronous, single-threaded JavaScript environment.
 
+
+---
+
+### `storage.js`: The Persistence Layer
+
+---
+
+This file is the foundation of SamwiseOS's memory, creating a robust persistence layer that intelligently uses browser storage technologies to save the entire system state across sessions. This architecture is defined by a `StorageManager` for simple key-value data and a more sophisticated **Storage Hardware Abstraction Layer (HAL)** for the virtual file system.
+
+#### **What It Does**
+
+This file contains three classes that work in concert to save and retrieve all of SamwiseOS's data on the client-side.
+
+- **`StorageManager`**: This component handles simple, key-value data using the browser's `localStorage`. It is used for storing smaller, configuration-like information such as user credentials, command aliases, and editor settings that the JavaScript side needs quick access to.
+    
+- **`IndexedDBManager`**: This is a low-level helper class that manages the raw connection to the browser's IndexedDB. It handles database initialization, versioning, and error handling.
+    
+- **`StorageHAL`**: This class acts as a high-level interface over the `IndexedDBManager`. It provides a simple, promise-based API with `save`, `load`, and `clear` methods, which are used by the Python kernel (via the bridge) to persist the entire filesystem state.
+    
+
+#### **How It Works**
+
+The system employs a dual-storage strategy, managed by these distinct classes.
+
+- **`StorageManager` (localStorage)**: It provides a simple and safe wrapper around the native `localStorage` API. `saveItem` automatically serializes JavaScript objects into JSON, and `loadItem` deserializes them back upon retrieval.
+    
+- **`StorageHAL` (IndexedDB)**: The Python `FileSystemManager` is the primary consumer of this layer. When `sync` is called or a file operation occurs, the Python kernel serializes its entire filesystem object into a JSON string. It then passes this string across the `bridge.js` to the JavaScript side, where `StorageHAL.save()` writes it into a single record in IndexedDB. The `load` operation reverses this process on boot.
+    
+
+#### **Why It Works**
+
+This layered, dual-storage strategy is a highly effective architectural choice that provides performance, scalability, and modularity.
+
+- **Right Tool for the Job**: It uses `localStorage` for what it's good at—storing small key-value pairs—and the more powerful `IndexedDB` for what _it's_ good at: storing large, complex, structured data like the entire file system.
+    
+- **Abstraction (HAL)**: The `StorageHAL` completely decouples the Python `FileSystemManager` from the specific storage technology. The Python kernel doesn't know or care about IndexedDB; it only knows how to send a JSON string to the JavaScript `save` function it was given during initialization.
+    
+- **Robustness**: The error handling in `StorageManager` and the asynchronous, promise-based nature of the `StorageHAL` make the persistence layer resilient to common browser issues, preventing data loss and providing clear error messages.
+    
+
+---
+
+### `sudo.py` & `sudo_manager.js`: Enforcers of Privilege
+
+---
+
+The `sudo` system in SamwiseOS is a critical security feature managed by a hybrid team. The definitive authority on the sudoers policy is the Python `SudoManager` (`sudo.py`), which securely parses the virtual `/etc/sudoers` file. The JavaScript `SudoManager` (`sudo_manager.js`) handles the client-side user experience, such as password prompting and session timestamping.
+
+#### **What It Does**
+
+- **`sudo.py` (The Python Authority)**:
+    
+    - **Policy Parsing**: It reads and interprets the `/etc/sudoers` file to understand the defined privilege rules each time a `sudo` command is run.
+        
+    - **Permission Checks**: When a user attempts `sudo`, the `can_user_run_command` function is the final arbiter, checking if the user and the specific command are allowed by the sudoers policy.
+        
+- **`sudo_manager.js` (The JavaScript Client)**:
+    
+    - **Timestamp Validation**: To improve user experience, it manages a temporary, timestamp-based authentication ticket in JavaScript memory. If a user has successfully entered their password for `sudo` recently, it allows them to run subsequent `sudo` commands without a password prompt.
+        
+    - **Password Prompting**: It works with the `ModalManager` to securely prompt the user for their password when required.
+        
+
+#### **How It Works**
+
+When a user runs `sudo ls`, the command is sent to the Python `sudo.py` command module. This module checks with the Python `SudoManager` to see if the user has permission. If a password is required (based on the JavaScript `SudoManager`'s timestamp), the Python command returns a `sudo_exec` effect. The JavaScript `main.js` handles this effect, prompts for a password, verifies it by calling back to the Python `UserManager`, and if successful, re-issues the original command (`ls`) to the kernel with elevated (`root`) privileges.
+
+#### **Why It Works**
+
+This hybrid model provides a robust and secure implementation of a critical security feature.
+
+- **Centralized Logic**: All `sudo` privilege checks are handled authoritatively by the Python `SudoManager`, which has direct, secure access to the virtual filesystem to read `/etc/sudoers`.
+    
+- **Real-time Policy Application**: By re-parsing the `/etc/sudoers` file on every check, the system immediately reflects any administrative changes made with `visudo`, which is the correct and expected behavior.
+    
+- **Balance of Security and Convenience**: The JavaScript `SudoManager`'s timestamp validation is a key user-experience feature that mimics real-world `sudo`. It provides strong password-based security while avoiding repetitive password prompts.
+    
+
+---
+
+### **`sound_manager.js`: The System's Audio Engine 🎺**
+
+The `SoundManager` is a dedicated JavaScript module that serves as the central hub for all audio generation within SamwiseOS. It provides a simple, abstract interface for Python commands like `play` and `beep`, encapsulating the complex work of the third-party `Tone.js` audio library.
+
+#### **What It Does**
+
+This manager's sole purpose is to handle all auditory output for the operating system.
+
+- **Synthesizer Management**: It initializes and manages a `Tone.PolySynth` instance, a versatile instrument capable of playing both single notes and full chords.
+    
+- **Note & Chord Playback**: It provides a `playNote` method that accepts notes and a duration to play the corresponding sound.
+    
+- **System Sound Foundation**: It provides the core `beep` method that can be called by any command.
+    
+
+#### **How It Works**
+
+The `SoundManager` is a lightweight but powerful wrapper around the **Tone.js** library. When a Python command like `play C4 4n` is executed, it returns a `play_sound` effect. The JavaScript `main.js` effect handler receives this object and calls `SoundManager.playNote()` with the notes and duration specified in the effect. The `SoundManager` then uses `Tone.js` to generate the audio.
+
+#### **Why It Works**
+
+This approach provides a clean, robust, and efficient way to handle audio in SamwiseOS.
+
+- **Encapsulation**: It cleanly encapsulates all the logic of the third-party `Tone.js` library. The Python kernel doesn't need to know anything about web audio; it just needs to emit a correctly formatted `effect`.
+    
+- **Browser-Friendly**: The manager includes a crucial `initialize()` method that is called on the first user interaction. This respects browser policies that require user action before audio can be played, ensuring sound works reliably.
+    
+- **Simplicity and Consistency**: It provides a straightforward API for the effect handler. This promotes consistency and makes it easy to add new sound-producing commands in Python.
+    
+
+---
+
+### `ai_manager.py`: The AI Copilot Core
+
+---
+
+The `AIManager` is a powerful Python module that bridges the gap between the SamwiseOS environment and the power of Large Language Models (LLMs). It acts as the central orchestrator for all AI-powered features, allowing commands like `gemini` and `chidi` to leverage AI for complex reasoning and data synthesis.
+
+#### **What It Does**
+
+This manager is the orchestrator for all AI interactions, transforming a generic LLM into a true system-aware copilot.
+
+- **Agentic Reasoning**: Its primary role is to execute a sophisticated, multi-stage "agentic search" that allows the AI to gather information from the user's file system to answer complex questions.
+    
+- **Provider Abstraction**: It provides a unified interface (`_call_llm_api`) to communicate with different LLM providers, whether it's a cloud service like Google's Gemini or a local model served via Ollama.
+    
+- **Context Gathering**: It captures a real-time snapshot of the user's terminal environment—including the current directory and file listings—to ground the AI's responses in relevant, up-to-date information.
+    
+
+#### **How It Works**
+
+The `AIManager`'s intelligence lies in its agentic workflow, managed by the `perform_agentic_search` function.
+
+1. **Planner Stage**: The manager sends a request to the LLM using the `PLANNER_SYSTEM_PROMPT`. This prompt instructs the AI to act as a command-line agent and formulate a step-by-step plan of simple, read-only shell commands needed to find the answer (e.g., `ls -l`, `cat script.sh`).
+    
+2. **Executor Stage**: The manager parses the AI's plan and, for security, validates each proposed command against a strict `COMMAND_WHITELIST` of safe commands. It then executes these commands via its internal reference to the `CommandExecutor` and captures all their output.
+    
+3. **Synthesizer Stage**: Finally, the manager makes a second call to the LLM using the `SYNTHESIZER_SYSTEM_PROMPT`. It provides the original user question along with the complete, aggregated output from all the commands it just executed. The AI's final task is to synthesize this information into a single, coherent, natural-language answer.
+    
+
+#### **Why It Works**
+
+The `AIManager` provides a powerful and secure way to integrate AI into the core of the operating system.
+
+- **Grounded and Accurate**: By forcing the AI to base its reasoning on the real-time output of system commands, the manager ensures that answers are accurate and directly relevant to the user's current context, rather than being generic or "hallucinated."
+    
+- **Safe and Secure**: The agentic model provides a critical security sandbox. The AI never executes commands directly; it only _proposes_ a plan. The `AIManager` acts as a firewall, validating each command against a safe whitelist before execution, thus preventing the AI from performing any destructive or unintended actions.
+    
+- **Modular and Extensible**: The provider abstraction in `_call_llm_api` makes it simple to add support for new LLM providers in the future without altering the core logic of the commands that use AI.
+    
+
+---
+
+### `error_handler.js`: The Diplomatic Messenger
+
+---
+
+The `ErrorHandler` is a simple yet profoundly important utility that standardizes how all **JavaScript-side operations** report their results. It provides a consistent and predictable format for success and failure, acting as a universal language for client-side logic.
+
+#### **What It Does**
+
+This module's purpose is to create standardized result objects for JavaScript functions. It ensures that no matter what a client-side operation does, its final return value will have a predictable structure. It provides two static methods:
+
+- **`createSuccess(data, options)`**: Generates a success object, typically containing data.
+    
+- **`createError(message)`**: Generates a failure object containing a descriptive error message.
+    
+
+#### **How It Works**
+
+The `ErrorHandler` is a class that contains only static methods; it is never instantiated. When a JavaScript operation, like a file validation in `fs_manager.js`, succeeds or fails, it returns an object created by these methods (e.g., `ErrorHandler.createError("Permission denied")`). This creates a consistent pattern for handling results throughout the JavaScript codebase.
+
+#### **Why It Works**
+
+This simple utility is a cornerstone of the client-side's stability and predictability.
+
+- **Consistency**: It enforces a strict contract for all client-side function return values. Any part of the JS code can check the `.success` property of a result to know instantly whether an operation succeeded or failed.
+    
+- **Simplified Debugging**: By standardizing error messages into a single format, it makes debugging client-side failures much more straightforward.
+
+
+---
+
+### `storage.js`: The Persistence Layer
+
+---
+
+This file is the foundation of SamwiseOS's memory, creating a robust persistence layer that uses browser storage technologies to save the entire system state across sessions. The architecture is defined by a `StorageManager` for simple key-value data and a sophisticated **Storage Hardware Abstraction Layer (HAL)** that serves the Python kernel.
+
+#### **What It Does**
+
+This file contains classes that work in concert to save and retrieve all of SamwiseOS's data on the client-side.
+
+- **`StorageManager`**: This component handles simple, key-value data using the browser's `localStorage`. It is used for storing smaller, configuration-like information such as user credentials, command aliases, and editor settings.
+    
+- **`IndexedDBManager` & `StorageHAL`**: This is the concrete implementation of the storage layer for the filesystem. It uses `IndexedDB`, a transactional, database-like browser storage system, making it the ideal choice for storing the entire hierarchical file structure as a single, unified object.
+    
+
+#### **How It Works**
+
+The system employs a dual-storage strategy. `StorageManager` directly uses `localStorage` for session data. The `StorageHAL`, however, serves the Python kernel. When a command like `sync` is run, the Python `FileSystemManager` serializes its entire in-memory filesystem into a JSON string. This string is passed across the `bridge.js` to a callback function provided during initialization, which then uses the `StorageHAL` to save that single object into IndexedDB. The `load` operation reverses this process on boot.
+
+#### **Why It Works**
+
+This layered, dual-storage strategy is a highly effective architectural choice that provides performance, scalability, and modularity.
+
+- **Right Tool for the Job**: It uses `localStorage` for what it's good at—storing small key-value pairs—and the more powerful `IndexedDB` for what _it's_ good at: storing large, complex, structured data like the entire file system.
+    
+- **Abstraction (HAL)**: This design completely decouples the Python `FileSystemManager` from the specific storage technology. The Python kernel doesn't need to know about IndexedDB; it just knows how to call the JavaScript `save` function it was given, making the system highly modular.
+    
+- **Robustness**: The error handling in `StorageManager` and the asynchronous, promise-based nature of the `StorageHAL` make the persistence layer resilient to common browser issues.
+    
+
+---
+
+### `sudo.py` & `sudo_manager.js`: The Enforcers of Privileges
+
+---
+
+The `SudoManager` is a critical security component in SamwiseOS that governs the `sudo` command. This responsibility is split between the Python kernel for authoritative logic and a JavaScript helper for the user interface.
+
+#### **What It Does**
+
+- **`sudo.py` (The Python Authority)**: This module is the definitive authority that determines whether a user has the right to execute commands with superuser (root) privileges. It securely reads and parses the virtual `/etc/sudoers` file to check the security policy.
+    
+- **`sudo_manager.js` (The JavaScript Helper)**: This client-side manager improves the user experience by managing a temporary, timestamp-based authentication ticket. If a user has successfully entered their password for `sudo` recently, it allows them to run subsequent `sudo` commands without re-entering the password for a configured period.
+    
+
+#### **How It Works**
+
+The `SudoManager` in Python (`sudo.py`) operates as a class that centralizes all `sudo` policy logic. It reads `/etc/sudoers` every time a check is needed, ensuring any changes made via `visudo` are applied immediately. It checks rules for the specific user and any groups they belong to. The JavaScript `SudoManager` simply keeps track of the last time a user successfully authenticated, allowing the frontend to skip the password prompt if the timestamp is still valid.
+
+#### **Why It Works**
+
+This hybrid model provides a robust and secure implementation of one of the most critical security features in a Unix-like OS.
+
+- **Centralized Logic**: All `sudo` privilege checks are handled authoritatively by the Python kernel, which keeps the security logic clean and isolated.
+    
+- **Real-time Policy Application**: By re-parsing `/etc/sudoers` on every check, the system immediately reflects administrative changes, which is the correct and expected behavior.
+    
+- **Balance of Security and Convenience**: The timestamp validation in JavaScript provides strong password-based security for the initial privilege escalation but avoids inconveniencing the user with repetitive password prompts, striking a practical balance.
+    
+
+---
+
+### **`sound_manager.js`: The System's Audio Engine 🎺**
+
+The `SoundManager` is a dedicated JavaScript module that serves as the central hub for all audio generation within SamwiseOS. It provides a simple, abstract interface for Python commands like `play` and `beep`, encapsulating the complex work of the third-party audio library, `Tone.js`.
+
+#### **What It Does**
+
+This manager's sole purpose is to handle all auditory output for the operating system.
+
+- **Synthesizer Management**: It initializes and manages a `Tone.PolySynth` instance, a versatile instrument capable of playing both single notes and chords.
+    
+- **Note & Chord Playback**: It provides a `playNote` method that accepts notes and a duration to play the corresponding sound.
+    
+- **System Sound Foundation**: It provides a `beep` method that commands can use to produce their signature sounds.
+    
+
+#### **How It Works**
+
+The `SoundManager` is a lightweight but powerful wrapper around the **Tone.js** library. Python commands like `beep` and `play` do not make sound themselves; they return an `effect` object to the frontend. The JavaScript `effect` handler in `main.js` receives this object and calls the appropriate `SoundManager` method, which then handles all the technical details of audio generation.
+
+#### **Why It Works**
+
+This approach provides a clean, robust, and efficient way to handle audio in SamwiseOS.
+
+- **Encapsulation**: It cleanly encapsulates all the logic of the third-party `Tone.js` library. If we ever switch to a different audio provider, we only need to update this one file.
+    
+- **Browser-Friendly**: The `initialize()` method is designed to be called on the first user action, ensuring audio features work reliably by respecting browser policies that block unsolicited sound.
+    
+- **Simplicity and Consistency**: It provides a straightforward API for the `effect` handler to call, making it easy to create new sound-producing commands in Python.
+    
+
+---
+
+### `ai_manager.py`: The AI Copilot Core
+
+---
+
+The `AIManager` is the powerful Python module that bridges the gap between the SamwiseOS environment and Large Language Models (LLMs). It acts as a central nervous system for all AI-powered features, allowing commands like `gemini` and `chidi` to leverage AI for complex reasoning and data synthesis.
+
+#### **What It Does**
+
+This manager is the orchestrator for all AI interactions, transforming a generic LLM into a true system-aware copilot.
+
+- **Agentic Reasoning**: Its primary role is to execute a sophisticated, multi-stage "agentic search" that allows the AI to gather information from the user's file system to answer complex questions.
+    
+- **Provider Abstraction**: It provides a unified interface (`_call_llm_api`) to communicate with different LLM providers, like Google's Gemini or a local Ollama model.
+    
+- **Context Gathering**: It captures a real-time snapshot of the user's terminal environment to ground the AI's responses in relevant information.
+    
+- **API Key Management**: The JavaScript `ai_manager.js` securely handles API keys for cloud providers by prompting the user when necessary and storing the key in `localStorage` for future use.
+    
+
+#### **How It Works**
+
+The `AIManager`'s intelligence lies in its agentic workflow, managed by the `perform_agentic_search` function in Python.
+
+1. **Planner Stage**: The manager sends a request to the LLM with a `PLANNER_SYSTEM_PROMPT`, instructing it to formulate a step-by-step plan of simple, read-only shell commands needed to find the answer (e.g., `ls -l`, `cat script.sh`).
+    
+2. **Executor Stage**: The manager parses the AI's plan and validates each command against a strict `COMMAND_WHITELIST`. It then executes these safe commands via the `CommandExecutor` and captures their output.
+    
+3. **Synthesizer Stage**: Finally, the manager makes a second call to the LLM with a `SYNTHESIZER_SYSTEM_PROMPT`, providing the original question and the aggregated output from the executed commands. The AI's final task is to synthesize this information into a coherent, natural-language answer.
+    
+
+#### **Why It Works**
+
+The Python-based `AIManager` provides a powerful and secure way to integrate AI into the core of the operating system.
+
+- **Grounded and Accurate**: By forcing the AI to base its reasoning on the real-time output of system commands, the manager ensures that answers are accurate and directly relevant to the user's current context.
+    
+- **Safe and Secure**: The agentic model provides a critical security sandbox. The AI only _proposes_ a plan. The `AIManager` acts as a firewall, validating each command against a safe whitelist before execution, preventing any destructive or unintended actions.
+    
+- **Modular and Extensible**: The provider abstraction in `_call_llm_api` makes it simple to add support for new LLM providers in the future without altering the core logic of the commands that use AI.
+    
+
+---
+
+### `error_handler.js`: The Diplomatic Messenger
+
+---
+
+The `ErrorHandler` is a simple yet important JavaScript utility that standardizes how all **client-side** commands and managers report their results. It provides a consistent and predictable format for success and failure within the JavaScript portion of the codebase.
+
+#### **What It Does**
+
+This module's purpose is to create standardized result objects for JavaScript functions. It ensures that the `CommandExecutor` and other managers can reliably interpret the outcome of any client-side operation. It provides two static methods:
+
+- **`createSuccess(data, options)`**: Generates a success object: `{ success: true, ... }`.
+    
+- **`createError(message)`**: Generates a failure object: `{ success: false, error: ... }`.
+    
+
+#### **How It Works**
+
+The `ErrorHandler` is a class that contains only static methods; it is never instantiated. When a JavaScript-side operation, like a pre-flight check in `FileSystemManager`, fails, it calls `ErrorHandler.createError("some message")`. The Python kernel uses a similar dictionary-based format for its own return values, creating a consistent pattern across the entire hybrid system.
+
+#### **Why It Works**
+
+This simple utility is a cornerstone of the system's stability and predictability.
+
+- **Consistency**: It enforces a strict contract for all client-side function return values. Other JS modules can always check the `.success` property of a result to know instantly whether an operation succeeded or failed.
+    
+- **Simplified Debugging**: By standardizing error messages into a single format, it makes debugging client-side failures much more straightforward.
+    
+
+---
+
+### `network_manager.js` & `signaling_server.cjs`: The Global Communicator
+
+---
+
+The `NetworkManager` is the JavaScript module responsible for all inter-instance communication in SamwiseOS. It creates a virtual network layer that allows separate instances, running in different browser tabs or on different computers, to discover and communicate with each other using WebRTC.
+
+#### **What It Does**
+
+This manager enables SamwiseOS instances to form a peer-to-peer network. Its core responsibilities include:
+
+- **Instance Identity**: It assigns a unique ID to each SamwiseOS session.
+    
+- **Peer Discovery**: It uses a **Broadcast Channel** for local discovery and a **WebSocket Signaling Server** (`signaling_server.cjs`) to discover and connect to instances anywhere on the internet.
+    
+- **Direct Communication**: Once peers are discovered, it establishes a direct, peer-to-peer **WebRTC** data channel between them.
+    
+- **Message Handling**: It provides an API for sending and receiving messages, which is used by Python commands like `nc` via `effects`.
+    
+
+#### **How It Works**
+
+The `NetworkManager` orchestrates multiple web technologies to create its virtual network. The `signaling_server.cjs` acts as a simple matchmaker, allowing two browser instances to find each other and exchange the necessary information to form a direct WebRTC connection. Once connected, all data is sent directly between peers, not through the server. Python commands trigger these network actions by returning `effects` like `netcat_send`, which the `main.js` effect handler delegates to the `NetworkManager`.
+
+#### **Why It Works**
+
+This hybrid networking model provides a powerful, scalable, and efficient communication system.
+
+- **Efficiency**: WebRTC is the core of the design. By establishing direct peer-to-peer connections, it allows for fast and private communication without the bottleneck of a central relay server.
+    
+- **Robust Discovery**: The dual-discovery mechanism is highly effective. The Broadcast Channel is perfect for instant, local discovery, while the signaling server allows SamwiseOS to transcend the local machine.
+    
+- **Abstraction**: It completely abstracts the complexity of WebRTC. Python commands like `nc` can simply return an `effect` without needing to know any of the details of the underlying connection.
