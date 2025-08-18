@@ -242,3 +242,181 @@ This file gives the Adventure application its distinct, retro look and feel.
 - **How it works**: It styles the main container, the header (which serves as the status line), the text output area, and the input prompt. It defines specific colors and styles for different types of text to make the game easier to read and more immersive.
     
 - **Why it works**: The styling is thematic and successfully evokes the feel of classic text adventure games, enhancing the player's immersion.
+
+
+---
+
+## 📼 Samwise BASIC
+
+---
+
+The BASIC application is a complete, self-contained environment for writing, running, and debugging programs in a classic, line-numbered BASIC language. It lovingly recreates the simple and immediate experience of programming on early personal computers. It serves as both a powerful scripting tool within SamwiseOS and an excellent educational platform.
+
+#### **`basic.py`** (Command & Interpreter)
+
+This single, powerful Python file contains the entire BASIC ecosystem: the command-line launcher and the full language interpreter.
+
+- **What it does**: As a **command**, it launches the full-screen BASIC IDE, loading a `.bas` file if one is provided. As an **interpreter**, the `BasicInterpreter` class within it parses and executes BASIC code, handling everything from `GOTO` and `FOR`/`NEXT` loops to `PRINT` and `INPUT` statements.
+    
+- **How it works**:
+    
+    - **Command Logic**: Running `basic` executes the `run` function in this script. It validates the file path and then returns a `launch_app` effect to JavaScript, telling it to open the BASIC UI.
+        
+    - **Interpreter Engine**: The `BasicInterpreter` class is a complete, stateful engine inside the Python kernel. When the user types `RUN` in the UI, the program's text is sent via a `syscall` to the `run_program` function in this module.
+        
+    - **Execution Loop**: The Python interpreter maintains the program counter, variable states, and `GOSUB`/`FOR` stacks securely in the kernel. It executes the code line by line. When it encounters `PRINT`, it sends the output back to the UI. When it encounters `INPUT`, it pauses and waits for the JavaScript UI to send the user's response.
+        
+- **Why it works**: This architecture is incredibly robust. The entire language implementation is sandboxed within Python, preventing any potential exploits. By centralizing the logic, the interpreter is powerful, consistent, and easy to maintain.
+    
+
+#### **`basic_manager.js` & `basic_ui.js`** (User Interface & Bridge)
+
+These scripts work together to create the user-facing IDE and connect it to the Python interpreter.
+
+- **What it does**:
+    
+    - `BasicUI`: Constructs the visual elements of the IDE, including the iconic blue output screen and the input prompt, using the standard `UIComponents`.
+        
+    - `BasicManager`: Manages the IDE session. It captures user input, determines if it's a direct command (like `RUN` or `LIST`) or a line of code to be stored, and communicates with the Python kernel.
+        
+- **How it works**: The `BasicManager` is the crucial intermediary. When you type a numbered line, the manager stores it in a local buffer. When you type `RUN`, it sends the entire program buffer to the Python `BasicInterpreter` via a `syscall`. It provides JavaScript callback functions that the Python interpreter can trigger for `PRINT` and `INPUT`, allowing the Python code to interact with the user through the JavaScript UI.
+    
+- **Why it works**: This clean separation is the core of the hybrid model. The `BasicUI` is a pure "view," the Python `BasicInterpreter` is the pure "engine," and the `BasicManager` is the "controller" that connects them.
+    
+
+#### **`basic.css`** (Stylesheet)
+
+This file provides the distinct blue-screen aesthetic of the BASIC IDE.
+
+- **What it does**: It defines all the CSS rules for the IDE's layout, classic blue background, and light cyan text color.
+    
+- **Why it works**: The styling is simple and thematic, successfully evoking the feeling of a vintage computer, which enhances the nostalgic and educational experience.
+    
+
+---
+
+## 📓 The Captain's Log
+
+---
+
+The Log application is a personal, timestamped journaling system within SamwiseOS. It offers a dual interface: a fast command-line tool for quick entries and a full-screen graphical application for browsing, searching, and editing.
+
+#### **`log.py`** (Command & Application Logic)
+
+This Python module contains the complete backend for the Log application.
+
+- **What it does**: It handles all logic for creating, reading, and saving log entries. It serves as the data layer for the entire application, interacting directly with the virtual file system.
+    
+- **How it works**:
+    
+    - **Command Logic**: The `run` function handles the `log` command. If the `-n` flag is used, it directly creates a new, timestamped `.md` file in the user's `~/.journal` directory. If no flags are present, it returns a `launch_app` effect to start the graphical UI.
+        
+    - **Data Management**: It contains functions like `ensure_log_dir`, `load_entries`, and `save_entry`. These functions are called via `syscall` from the JavaScript manager to perform all file operations securely within the Python kernel. They handle reading the directory, sorting entries by date, and writing content back to the files.
+        
+- **Why it works**: The logic is centralized and secure. Storing entries as individual Markdown files in a hidden directory is a simple and robust design. All file system interactions are protected by the kernel's permission model.
+    
+
+#### **`log_manager.js`** (The Bridge)
+
+This script is the controller for the graphical Log application, connecting the UI to the Python backend.
+
+- **What it does**: It manages the UI's state, fetches data from the Python kernel, and sends user-initiated changes back to be saved.
+    
+- **How it works**: On startup, its `enter` method makes a `syscall` to the Python `log.load_entries` function. It then passes this list of entries to the `LogUI` to be rendered. When a user edits a log and clicks "Save," this manager sends the new content and file path in another `syscall` to the Python `log.save_entry` function. It manages UI-specific state, like search filters and the `isDirty` flag, entirely in JavaScript.
+    
+- **Why it works**: It's an efficient bridge. It fetches data once and then handles UI interactions locally, only communicating with the Python kernel when it needs to read or write from the file system.
+    
+
+#### **`log_ui.js`** (User Interface)
+
+This script dynamically builds and manages the graphical interface of the Log application.
+
+- **What it does**: It constructs all visual components, including the search bar, the list of entries, and the text area for editing.
+    
+- **How it works**: It uses `UIComponents` to build the standard app window. The `renderEntries` function populates the list on the left, and `renderContent` displays the selected entry's text. All user interactions (clicking, typing) trigger callbacks in the `LogManager`.
+    
+- **Why it works**: It's a pure "view" that is completely unaware of the Python backend. It simply renders the data it's given by the JavaScript manager, making the application modular and easy to style.
+    
+
+#### **`log.css`** (Stylesheet)
+
+This file provides the clean, two-pane layout for the Log application.
+
+- **What it does**: It defines all CSS rules for the application's layout, colors, and typography.
+    
+- **How it works**: It uses Flexbox to create the two-pane layout (entry list and content view). It includes a `.selected` class to highlight the active log entry.
+    
+- **Why it works**: The functional styling creates an interface that is easy to navigate. Separating the CSS allows the app's appearance to be modified without affecting its logic.
+
+
+---
+
+## 📊 Samwise Top
+
+---
+
+The `top` application provides a dynamic, real-time view of all background processes running in the SamwiseOS session. It is a classic Unix-style utility that offers a full-screen, continuously updating dashboard for monitoring system activity, making it an essential tool for managing background jobs.
+
+#### **`top.py`** (Command)
+
+This simple Python script is the command-line launcher for the `top` process viewer.
+
+- **What it does**: It launches the full-screen graphical `top` application.
+    
+- **How it works**: When you run `top`, this script simply returns a `launch_app` effect to the JavaScript frontend. It contains no complex logic itself; its only job is to tell the frontend to open the app.
+    
+- **Why it works**: It's a clean and direct entry point. It keeps the command layer light and delegates the responsibility of managing the UI to the appropriate JavaScript components.
+    
+
+#### **`top.py`** (Application Logic)
+
+Located in `gemini/core/apps/top.py`, this script contains the Python backend logic for the application.
+
+- **What it does**: It takes the raw list of active jobs from the JavaScript environment and formats it into a structured, human-readable list of processes.
+    
+- **How it works**: The `get_process_list` function receives the JavaScript `jobs` object (which is a dictionary of running processes) via a `syscall`. It then iterates through this object, extracts the relevant details (PID, user, status, command), sorts them, and returns a clean JSON array back to the JavaScript manager.
+    
+- **Why it works**: This is a perfect example of the hybrid kernel's strength. JavaScript manages the real-time state of background jobs (since it's closer to the browser's event loop), while Python handles the data processing and formatting in a structured, secure way.
+    
+
+#### **`top_manager.js`** (The Bridge)
+
+This is the controller for the `top` application, responsible for polling for process data and managing the UI's state.
+
+- **What it does**: It manages the application's lifecycle and periodically fetches the list of active background jobs to keep the display updated.
+    
+- **How it works**:
+    
+    - **Polling Loop**: The `enter` method starts a `setInterval` loop that calls `_updateProcessList` every second.
+        
+    - **Data Fetching**: `_updateProcessList` first gets the raw JavaScript object of active jobs from the `CommandExecutor`. It then sends this object to the Python kernel via a `syscall` to the `top.get_process_list` function.
+        
+    - **State Management**: It receives the nicely formatted list of processes back from Python and passes it directly to the `TopUI`'s `render` method for display. When the app exits, it clears the interval timer.
+        
+- **Why it works**: It acts as an efficient bridge. JavaScript holds the "live" data, sends it to Python for processing, and then tells the UI to render the results. This keeps the application responsive and ensures the data formatting is handled consistently by the Python backend.
+    
+
+#### **`top_ui.js`** (User Interface)
+
+This script builds and manages the visual table that displays the process information.
+
+- **What it does**: It constructs the visual interface for `top`, which consists of a full-screen window containing a single, auto-updating table of processes.
+    
+- **How it works**:
+    
+    - **UI Construction**: The `_buildLayout` method uses `UIComponents` to create the standard app window. It then builds an HTML `<table>` with a header for PID, USER, STAT, and COMMAND.
+        
+    - **Efficient Rendering**: The `render` method receives the formatted list of processes from the `TopManager`. It clears the table body and then efficiently appends the new rows using a `DocumentFragment` to minimize DOM manipulation.
+        
+- **Why it works**: The UI is a pure "view" component. It is completely decoupled from the data source and simply renders the data it's given, making it simple and efficient.
+    
+
+#### **`top.css`** (Stylesheet)
+
+This file provides the styling for the `top` application's process table.
+
+- **What it does**: It contains the CSS rules to format the table, ensuring it is clean and readable.
+    
+- **How it works**: It defines styles for the table layout and uses `position: sticky` on the table headers. This keeps the headers locked to the top of the view as the user scrolls, a critical feature for usability.
+    
+- **Why it works**: The styling is functional and mirrors classic terminal process viewers, and the use of `sticky` headers enhances the user experience.
