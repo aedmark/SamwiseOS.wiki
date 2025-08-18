@@ -38,7 +38,7 @@ A core principle of modern software development is to avoid "reinventing the whe
 
 ---
 
-### **`pyodide.js`: The Engine Room ⚙️**
+#### **`pyodide.js`: The Engine Room ⚙️**
 
 - **What it does**: **Pyodide** is the foundational technology that makes the entire **SamwiseOS** hybrid architecture possible. It is a port of the standard CPython runtime to WebAssembly, allowing for the execution of Python code and its extensive ecosystem of packages directly in the browser, with no server-side components.
     
