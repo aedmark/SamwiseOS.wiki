@@ -621,3 +621,113 @@ This is the script supervisor's toolkit. These commands help you configure your 
 - **`run`**: A special and powerful **effect** command. The `run.py` script reads a script file, intelligently parses its lines (even handling special cases like piped passwords for `useradd`), and then returns a single `execute_script` effect containing the entire list of commands for the JavaScript `CommandExecutor` to run sequentially.
     
 - **`clear`, `delay`, `beep`, `play`**: These are the simplest **effect** commands. Their Python scripts do nothing but return a single, clear instruction (`clear_screen`, `delay`, `beep`, `play_sound`) for the JavaScript frontend to execute. They are the purest expression of the hybrid kernel's design philosophy.
+
+
+---
+
+### 🚀 AI Integration
+
+The AI features are the heart of SamwiseOS. They represent a unique partnership between a powerful **Python kernel** responsible for logic and a nimble **JavaScript frontend** for user interaction. This entire workflow is made possible by the `effect` contract. Python commands analyze requests and perform heavy lifting, but when they need to interact with the user or browser, they return a JSON object called an `effect`. The JavaScript `CommandExecutor` then interprets this `effect` and performs the action, like launching an app or rendering rich text. All core AI logic now resides in the Python `AIManager` module.
+
+---
+
+##### **`gemini`**: The AI Assistant
+
+The `gemini` command serves as the primary interface to the AI capabilities of SamwiseOS. It can function as a simple command-line chatbot, a launcher for a full-screen chat application, and a sophisticated "agent" that can use other system commands to answer questions about the file system.
+
+- **What it does**: In its simplest form, the Python command takes a prompt and sends it to a Large Language Model (LLM) via the `AIManager`. With the `--chat` flag, it returns an `effect` to launch the graphical `GeminiChatManager` application. When the prompt relates to the local file system, it initiates a multi-step, agentic workflow to plan and execute local commands to find an answer.
+    
+- **How it works**:
+    
+    1. **Effect Handling**: The `gemini.py` command first checks for the `--chat` flag. If present, it returns an `effect` to the JavaScript layer, instructing it to launch the graphical chat app.
+        
+    2. **Delegation to AIManager**: For command-line use, `gemini.py` acts as a wrapper for the powerful Python `AIManager.perform_agentic_search` function. It collects the user's prompt and passes it to this central function within the kernel.
+        
+    3. **Agentic Workflow (in `ai_manager.py`)**: The entire agentic workflow now happens within the Python kernel.
+        
+        - **Planner**: The `AIManager` makes an LLM call with a specialized system prompt. This prompt includes the user's query and the current terminal context (from running `pwd` and `ls` internally). It asks the LLM to generate a step-by-step plan of simple, whitelisted shell commands. The prompt is also engineered to handle general knowledge or math questions directly, bypassing the need for a separate classification step.
+            
+        - **Tool Execution**: The `AIManager` executes these commands sequentially by calling the Python `CommandExecutor` recursively. It captures all the output from these commands.
+            
+        - **Synthesizer**: It makes a final LLM call, providing the original prompt and the complete output from the executed commands, and asks it to synthesize a final, natural-language answer.
+            
+- **Why it works**: This command showcases the power of the new hybrid architecture. The `gemini.py` command is a simple entry point, while the Python `AIManager` encapsulates the sophisticated logic of an AI agent. This "Plan, Execute, Synthesize" model allows the AI to interact with the virtual OS in a structured and secure way entirely within the Python sandbox, providing contextually-aware, accurate answers about the user's own data.
+    
+
+---
+
+##### **`chidi`**: AI Document Analyst
+
+The `chidi` command launches a sophisticated graphical application that uses AI to analyze and interact with a collection of text-based files.
+
+- **What it does**: The Python command gathers a list of supported files (`.md`, `.txt`, `.js`, `.sh`, etc.) based on a user-specified path or piped input and then returns an `effect` to open them in the Chidi AI analysis application.
+    
+- **How it works**:
+    
+    1. **File Gathering (Python)**: The `chidi.py` command's `run` function first detects if it has received piped input. If so, it processes the list of file paths. If not, it recursively traverses the given directory path, collecting all readable files with supported extensions using the Python `fs_manager`.
+        
+    2. **Application Launch (Effect)**: After collecting the list of files, the command returns a `launch_app` effect to JavaScript. This effect contains the application name (`Chidi`) and the gathered file data as launch options.
+        
+    3. **AI Interaction (JS -> Python)**: Once launched, the JavaScript `ChidiManager` handles the UI. When the user requests an action like "Summarize" or "Ask," the `ChidiManager` makes a `syscall` back to the Python kernel. This call invokes the Python `AIManager` to perform the actual analysis and communication with the LLM.
+        
+- **Why it works**: `chidi` is a perfect example of the hybrid model. The Python command efficiently and securely gathers the necessary data from the virtual file system. It then hands off this data to a JavaScript application for a rich graphical experience. The application, in turn, leverages the power of the Python backend for its AI-heavy lifting, creating a seamless and powerful user experience.
+    
+
+---
+
+##### **`remix`: AI Document Synthesizer**
+
+The `remix` command is an AI utility that reads two text files and generates a new, unique article that synthesizes the information from both sources.
+
+- **What it does**: It takes two source files as input, sends their content to an LLM via the Python kernel, and displays the AI-generated "remixed" article as formatted output in the terminal.
+    
+- **How it works**:
+    
+    1. **Validation (Python)**: The `remix.py` command ensures two readable file paths are provided and reads their content using the `fs_manager`.
+        
+    2. **Delegation to AIManager (Python)**: The command's `run` function calls `ai_manager.perform_remix`, passing the content of both files. This Python function handles all the prompt engineering and communication with the LLM.
+        
+    3. **Output Formatting (Effect)**: Upon receiving a successful response, `remix.py` returns a `display_prose` effect. This effect contains the raw Markdown generated by the AI. The JavaScript `handleEffect` function in `main.js` is responsible for receiving this effect and using libraries like `marked` and `DOMPurify` to render it as rich text in the terminal.
+        
+- **Why it works**: `remix` is a high-level command that leverages the Python backend to provide a simple, powerful user feature. Its reliance on the centralized Python `AIManager` keeps the command's code clean. The use of the `effect` system cleanly separates the AI's generation of content (in Python) from the presentation of that content (in JavaScript).
+    
+
+---
+
+##### **`storyboard`**: The AI Project Historian
+
+The `storyboard` command is a high-level analytical tool that uses an AI model to analyze a collection of files and generate a narrative summary of their purpose, architecture, and relationships.
+
+- **What it does**: It acts as an AI-powered project archeologist, capable of reading through multiple documents or source code files and producing a human-readable report.
+    
+- **How it works**:
+    
+    1. **File Aggregation (Python)**: The `storyboard.py` command gathers files for analysis, either by recursively scanning a directory or by accepting a list of file paths from piped input (e.g., from `find` or `ls`).
+        
+    2. **Context Compilation (Python)**: It reads the content of every file and compiles them into a single, large text block for the AI, with clear markers for each file's start and end.
+        
+    3. **AI Analysis (Python)**: Based on user flags (`--summary`, `--ask`), it constructs a specific prompt and makes a call to the Python `AIManager.perform_storyboard` method. This function handles the entire interaction with the LLM.
+        
+    4. **Markdown Rendering (Effect)**: The Python command receives the Markdown response from the `AIManager` and returns it inside a `display_prose` effect. The JavaScript frontend then handles the secure rendering of this Markdown into a readable report in the terminal.
+        
+- **Why it works**: `storyboard` transforms a static collection of files into a dynamic, queryable knowledge base. All the heavy lifting of file I/O and AI communication happens securely and efficiently within the Python kernel, while the frontend is only responsible for rendering the final, polished result.
+    
+
+---
+
+##### **`forge`**: The AI Scaffolding Tool
+
+The `forge` command is an AI-powered utility that generates code, scripts, and other text-based files from a natural language description.
+
+- **What it does**: It acts as an intelligent boilerplate and scaffolding assistant. The user can describe what they need, and `forge` will generate the content, either saving it to a file or printing it to standard output.
+    
+- **How it works**:
+    
+    1. **AI Content Generation (Python)**: The `forge.py` command takes a user's description and sends it to the Python `AIManager.perform_forge` function. This function wraps the description in a specialized prompt that instructs the AI to respond _only_ with the raw file content.
+        
+    2. **Output Handling (Python)**: If an output filename is provided, the Python command uses the `fs_manager` to save the generated content directly to that file. Otherwise, it returns the content as standard output.
+        
+    3. **Automatic Permissions (Effect)**: As a convenience, if the output file has a `.sh` extension, the `forge.py` command returns an `execute_commands` effect containing the `chmod 755 <filename>` command. The JavaScript `CommandExecutor` then runs this command to make the new script executable, streamlining the workflow.
+        
+- **Why it works**: `forge` dramatically accelerates file creation. By translating natural language directly into ready-to-use files and intelligently handling details like script permissions via the `effect` system, it lowers the barrier to starting new projects and allows developers to focus on logic rather than setup. The entire process is managed within the secure and capable Python kernel.
+
