@@ -420,3 +420,131 @@ This file provides the styling for the `top` application's process table.
 - **How it works**: It defines styles for the table layout and uses `position: sticky` on the table headers. This keeps the headers locked to the top of the view as the user scrolls, a critical feature for usability.
     
 - **Why it works**: The styling is functional and mirrors classic terminal process viewers, and the use of `sticky` headers enhances the user experience.
+
+
+---
+
+## 🤔 Chidi
+
+---
+
+The `chidi` application is a powerful, graphical AI assistant for analyzing documents and code. It leverages a Large Language Model (LLM) to help you understand, summarize, and ask questions about your files, acting as an interactive study buddy or a research assistant.
+
+#### **`chidi.py`** (Command)
+
+This Python script is the entry point for the Chidi application, responsible for gathering all the necessary textual context.
+
+- **What it does**: It finds and reads all supported files from a given path (or from piped input), then returns an `effect` to launch the graphical Chidi application with that data.
+    
+- **How it works**: When you run `chidi`, this script recursively scans the specified directory, reading the content of every text-based file it has permission to access. It bundles this collection of file contents into a single package and returns a `launch_app` effect, passing the data and any AI provider options to the JavaScript frontend.
+    
+- **Why it works**: It's incredibly efficient and secure. The file aggregation happens in the Python kernel, which is much faster at file I/O than JavaScript. It ensures the frontend app receives a single, clean data package to work with, without ever having to perform complex file system operations itself.
+    
+
+#### **`ai_manager.py`** (The AI Engine)
+
+The core analytical power of Chidi resides within the main AI Manager in the Python kernel.
+
+- **What it does**: The `perform_chidi_analysis` function within this module is the brain of the operation. It takes the text content from the files, constructs a precise prompt for the LLM based on the user's request (Summarize, Study, or Ask), and handles the communication with the AI model.
+    
+- **How it works**: When the JavaScript manager needs an AI analysis, it makes a `syscall` to this function. This Python function then builds a request, sends it to the configured LLM's API (like Gemini or a local Ollama instance), and returns the formatted Markdown answer.
+    
+- **Why it works**: Centralizing the AI logic in this Python manager makes the system incredibly powerful. All AI interactions, for every command and application, go through this single, robust module. This ensures consistency, simplifies API key management, and makes it easy to add new AI capabilities or providers in the future.
+    
+
+#### **`chidi_manager.js`** (The Bridge)
+
+This JavaScript file is the controller for the Chidi application, connecting the UI to the Python AI engine.
+
+- **What it does**: It manages the UI state, such as which file is currently being viewed. When the user clicks an action button like "Summarize," it makes a `syscall` to the Python kernel to get the AI-generated response.
+    
+- **How it works**: It holds the collection of files received from the `chidi.py` command. When a user clicks "Summarize," the manager sends the content of the currently viewed file in a `syscall` to the Python `ai_manager`. When the AI's response comes back, the manager gives it to the `ChidiUI` to be rendered.
+    
+- **Why it works**: It acts as a smart and lightweight liaison. It handles all the client-side logic (like switching between files) and only communicates with the powerful Python backend when it needs to perform a heavy-lifting task like AI analysis.
+    
+
+#### **`chidi_ui.js`** (User Interface)
+
+This script builds the clean, document-focused interface for Chidi.
+
+- **What it does**: It constructs the application window, including the file navigation buttons, action buttons (Summarize, Study, Ask), the main content display area, and the status bar.
+    
+- **How it works**: It receives the file data from the `ChidiManager` and renders the content, using the `marked.js` library to display Markdown or wrapping code in `<pre>` tags. When the manager gets a response from the AI, the UI's `appendAiOutput` function is called to add the new section to the display.
+    
+- **Why it works**: It's a pure "view" component. It's excellent at displaying formatted text and responding to button clicks, but it contains no complex logic, leaving that to the manager and the Python kernel.
+    
+
+#### **`chidi.css`** (Stylesheet)
+
+This file gives the Chidi application its professional, analytical appearance.
+
+- **What it does**: It contains the CSS rules that style the app's layout, buttons, and the Markdown content view.
+    
+- **Why it works**: The styling is clean and academic, creating a focused environment for reading and analysis. The separated CSS makes it easy to theme the application without touching its core functionality.
+    
+
+---
+
+## 💬 Gemini Chat
+
+---
+
+The Gemini Chat application provides a friendly, graphical, and interactive way to converse with the system's core AI. It maintains a conversation history and allows for a more natural, back-and-forth dialogue than the single-shot `gemini` command.
+
+#### **`gemini.py`** (Command & Backend Logic)
+
+The main `gemini` command script pulls double duty, acting as both the launcher for the chat app and the endpoint for its ongoing conversation.
+
+- **What it does**: When run with the `--chat` flag, it launches the graphical chat application. When called internally by the app with the `--chat-internal` flag, it processes the next message in the conversation.
+    
+- **How it works**:
+    
+    - **Launcher**: `gemini --chat` simply returns a `launch_app` effect to the JavaScript frontend.
+        
+    - **Endpoint**: The `gemini_chat_manager.js` calls `gemini --chat-internal="user message"` and pipes the previous conversation history to it via `stdin`. The Python script then passes this prompt and history to the `ai_manager.py` to get the next response from the LLM.
+        
+- **Why it works**: This is a clever and efficient design. Instead of creating a whole new command, the chat app uses the existing `gemini` command as its dedicated API endpoint, ensuring that all conversations are handled by the same underlying logic.
+    
+
+#### **`ai_manager.py`** (The AI Engine)
+
+The conversation logic is handled by the main AI Manager in the Python kernel.
+
+- **What it does**: The `continue_chat_conversation` function takes a new user prompt and the existing conversation history, formats it correctly for the LLM API, and retrieves the AI's next response.
+    
+- **How it works**: It appends the new message to the history, sends the entire conversation to the AI model, and returns the response. This allows the AI to have context of the entire chat, leading to more coherent and helpful answers.
+    
+- **Why it works**: By managing the conversation state in Python, the system can leverage more powerful and complex logic in the future, such as long-term memory or integrating other system tools directly into the chat.
+    
+
+#### **`gemini_chat_manager.js`** (The Bridge)
+
+This script manages the front-end of the chat session.
+
+- **What it does**: It maintains the conversation history on the client side, sends new user messages to the Python backend for processing, and displays the AI's response.
+    
+- **How it works**: It keeps a JavaScript array of the conversation history. When the user sends a message, it appends the message to its history, then makes a `syscall` to the `gemini --chat-internal` command, passing the history as `stdinContent`. When the result comes back, it adds the AI's response to the history and tells the `GeminiChatUI` to render the new message bubbles.
+    
+- **Why it works**: It provides a snappy, responsive user experience. The UI updates instantly with the user's message, and the conversation history is managed efficiently on the client, with the heavy lifting of AI processing delegated to the Python kernel.
+    
+
+#### **`gemini_chat_ui.js`** (User Interface)
+
+This script builds the familiar, intuitive interface for a modern chat application.
+
+- **What it does**: It constructs the chat window, including the scrolling message display area and the text input form at the bottom.
+    
+- **How it works**: Its `appendMessage` function creates new message "bubbles," styling them differently for the "user" and the "ai." It uses `marked.js` and `DOMPurify` to safely render the AI's Markdown responses, which can include formatted text, lists, and code blocks.
+    
+- **Why it works**: The UI is a pure "view." It simply renders the conversation as directed by the manager, creating a user-friendly experience that is completely separate from the underlying AI logic.
+    
+
+#### **`gemini_chat.css`** (Stylesheet)
+
+This file styles the application to look and feel like a modern chat app.
+
+- **What it does**: It contains all the CSS rules for the message bubbles, input form, and overall layout.
+    
+- **How it works**: It uses Flexbox to align user messages to the right and AI messages to the left, a standard convention in chat interfaces. It defines the colors, padding, and border-radius of the bubbles to create a visually appealing and easy-to-read conversation flow.
+    
+- **Why it works**: The styling is intuitive and familiar, making the chat application immediately comfortable and easy to use.
